@@ -2,12 +2,14 @@ import Foundation
 import Combine
 
 /// Single source of truth for all mood data with real-time updates
+@MainActor
 class MoodStore: ObservableObject {
-    @MainActor static let shared = MoodStore()
+    static let shared = MoodStore()
     
     @Published var entries: [EmotionEntry] = []
     @Published var todayStats: DayStats = DayStats()
     @Published var monthlyStats: MonthStats = MonthStats()
+    @Published var heavyRatio: Double = 0.0  // For emotionally-aligned haptics
     
     private let defaults = UserDefaults.standard
     private let entriesKey = "emotionEntries"
@@ -70,6 +72,10 @@ class MoodStore: ObservableObject {
             light: todayEntries.filter { !$0.isHeavy }.count,
             entries: todayEntries
         )
+        
+        // Update heavy ratio for haptics
+        heavyRatio = heavyPercentage(for: todayEntries)
+        HapticManager.shared.updateMoodLevel(heavyRatio: heavyRatio)
         
         // Monthly stats
         let monthEntries = getCurrentMonthEntries()
@@ -144,40 +150,6 @@ class MoodStore: ObservableObject {
         }
         
         return counts.max(by: { $0.value < $1.value })?.key
-    }
-    
-    // MARK: - Export
-    
-    func exportMonthSummary() -> String {
-        let entries = getCurrentMonthEntries()
-        let calendar = Calendar.current
-        let dateFormatter = DateFormatter()
-        
-        let now = Date()
-        let monthName = dateFormatter.monthSymbols[calendar.component(.month, from: now) - 1]
-        let year = calendar.component(.year, from: now)
-        
-        let totalCount = entries.count
-        let heavyCount = entries.filter { $0.isHeavy }.count
-        let lightCount = entries.filter { !$0.isHeavy }.count
-        let heavyPercent = heavyPercentage(for: entries) * 100
-        
-        var summary = """
-        🫙 My Worry Jar - \(monthName) \(year)
-        
-        Total Emotions: \(totalCount)
-        Heavy Moments: \(heavyCount) (\(String(format: "%.0f", heavyPercent))%)
-        Light Moments: \(lightCount) (\(String(format: "%.0f", 100 - heavyPercent))%)
-        
-        """
-        
-        if let mostFrequent = mostFrequentEmotion(in: entries) {
-            summary += "Most Frequent: \(mostFrequent)\n\n"
-        }
-        
-        summary += "Remember: Every emotion is valid. 💙"
-        
-        return summary
     }
 }
 

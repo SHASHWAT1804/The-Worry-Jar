@@ -1,220 +1,198 @@
 import CoreHaptics
 import UIKit
 
-/// Professional haptic feedback manager with custom CoreHaptics patterns
-class HapticManager {
-    @MainActor static let shared = HapticManager()
+/// Emotionally-aligned haptic feedback manager
+@MainActor
+final class HapticManager {
+    static let shared = HapticManager()
     
     private var engine: CHHapticEngine?
     private var lastHapticTime: TimeInterval = 0
-    private let minimumHapticInterval: TimeInterval = 0.09  // 90ms debounce
+    private let minHapticInterval: TimeInterval = 0.1 // 100ms debounce
+    
+    private var isEnabled = false
+    private var currentMoodRatio: Float = 0.5 // 0.0 = light, 1.0 = heavy
     
     private init() {
-        setupHaptics()
+        setupEngine()
     }
     
-    private func setupHaptics() {
+    private func setupEngine() {
         guard CHHapticEngine.capabilitiesForHardware().supportsHaptics else { return }
         
         do {
             engine = try CHHapticEngine()
-            try engine?.start()
             
-            // Reset engine on interruption
+            // Handle engine reset
             engine?.resetHandler = { [weak self] in
-                do {
-                    try self?.engine?.start()
-                } catch {
-                    print("Failed to restart haptic engine: \(error)")
+                Task { @MainActor in
+                    do {
+                        try self?.engine?.start()
+                    } catch {
+                        print("Failed to restart haptic engine: \(error)")
+                    }
                 }
             }
+            
+            // Handle engine stop
+            engine?.stoppedHandler = { reason in
+                print("Haptic engine stopped: \(reason)")
+            }
         } catch {
-            print("Haptic engine failed to start: \(error)")
+            print("Failed to create haptic engine: \(error)")
         }
     }
     
-    /// Heavy thud - feels like rock hitting glass
-    func playHeavyThud() {
-        guard shouldPlayHaptic() else { return }
-        
-        guard CHHapticEngine.capabilitiesForHardware().supportsHaptics,
-              let engine = engine else {
-            // Fallback
-            let generator = UIImpactFeedbackGenerator(style: .heavy)
-            generator.impactOccurred()
-            return
-        }
+    // MARK: - Enable/Disable (Battery Saving)
+    
+    func enable() {
+        guard !isEnabled else { return }
+        isEnabled = true
         
         do {
-            let intensity = CHHapticEventParameter(parameterID: .hapticIntensity, value: 1.0)
-            let sharpness = CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.9)
-            
+            try engine?.start()
+        } catch {
+            print("Failed to start haptic engine: \(error)")
+        }
+    }
+    
+    func disable() {
+        guard isEnabled else { return }
+        isEnabled = false
+        engine?.stop()
+    }
+    
+    // MARK: - Mood-Based Haptics
+    
+    func updateMoodLevel(heavyRatio: Double) {
+        currentMoodRatio = Float(heavyRatio)
+    }
+    
+    func playDrop(for type: MarbleType) {
+        guard isEnabled, canPlayHaptic() else { return }
+        
+        // Calculate intensity based on marble type AND overall mood
+        let baseIntensity: Float
+        let baseSharpness: Float
+        
+        switch type {
+        case .heavy:
+            baseIntensity = 0.7
+            baseSharpness = 0.3
+        case .light:
+            baseIntensity = 0.2
+            baseSharpness = 0.7
+        }
+        
+        // Adjust intensity based on jar mood
+        // Light mood (0.0-0.3): reduce intensity
+        // Neutral (0.3-0.6): normal
+        // Heavy mood (0.6-1.0): increase intensity
+        let moodMultiplier: Float
+        if currentMoodRatio < 0.3 {
+            moodMultiplier = 0.7 // Softer when jar is light
+        } else if currentMoodRatio > 0.6 {
+            moodMultiplier = 1.2 // Stronger when jar is heavy
+        } else {
+            moodMultiplier = 1.0
+        }
+        
+        let finalIntensity = min(baseIntensity * moodMultiplier, 1.0)
+        
+        playCustomPattern(intensity: finalIntensity, sharpness: baseSharpness, duration: 0.08)
+        
+        // Play coordinated sound
+        let marbleType = type
+        Task { @MainActor in
+            if marbleType == .heavy {
+                SoundManager.shared.playHeavyDrop()
+            } else {
+                SoundManager.shared.playLightDrop()
+            }
+        }
+    }
+    
+    func playRelease() {
+        guard isEnabled else { return }
+        
+        // Calming release pattern - most satisfying haptic
+        playReleasePattern()
+        Task { @MainActor in
+            SoundManager.shared.playRelease()
+        }
+    }
+    
+    nonisolated func playSelection() {
+        // Light selection feedback (always enabled for UI)
+        let generator = UIImpactFeedbackGenerator(style: .light)
+        generator.impactOccurred()
+    }
+    
+    // MARK: - Custom Patterns
+    
+    private func playCustomPattern(intensity: Float, sharpness: Float, duration: TimeInterval) {
+        guard let engine = engine else { return }
+        
+        do {
             let event = CHHapticEvent(
                 eventType: .hapticTransient,
-                parameters: [intensity, sharpness],
-                relativeTime: 0
+                parameters: [
+                    CHHapticEventParameter(parameterID: .hapticIntensity, value: intensity),
+                    CHHapticEventParameter(parameterID: .hapticSharpness, value: sharpness)
+                ],
+                relativeTime: 0,
+                duration: duration
             )
             
             let pattern = try CHHapticPattern(events: [event], parameters: [])
             let player = try engine.makePlayer(with: pattern)
-            try player.start(atTime: 0)
+            try player.start(atTime: CHHapticTimeImmediate)
+            
+            lastHapticTime = Date().timeIntervalSince1970
         } catch {
-            print("Failed to play heavy thud: \(error)")
+            print("Failed to play haptic: \(error)")
         }
     }
     
-    /// Medium bump - marble to marble collision
-    func playMediumBump() {
-        guard shouldPlayHaptic() else { return }
-        
-        guard CHHapticEngine.capabilitiesForHardware().supportsHaptics,
-              let engine = engine else {
-            // Fallback
-            let generator = UIImpactFeedbackGenerator(style: .medium)
-            generator.impactOccurred()
-            return
-        }
+    private func playReleasePattern() {
+        guard let engine = engine else { return }
         
         do {
-            let intensity = CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.6)
-            let sharpness = CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.5)
+            var events: [CHHapticEvent] = []
             
-            let event = CHHapticEvent(
-                eventType: .hapticTransient,
-                parameters: [intensity, sharpness],
-                relativeTime: 0
-            )
+            // Create calming fade-out wave (0.8-1.2s)
+            let steps = 10
+            let totalDuration = 1.0
             
-            let pattern = try CHHapticPattern(events: [event], parameters: [])
-            let player = try engine.makePlayer(with: pattern)
-            try player.start(atTime: 0)
-        } catch {
-            print("Failed to play medium bump: \(error)")
-        }
-    }
-    
-    /// Light tick - soft collision
-    func playLightTick() {
-        guard shouldPlayHaptic() else { return }
-        
-        guard CHHapticEngine.capabilitiesForHardware().supportsHaptics,
-              let engine = engine else {
-            // Fallback
-            let generator = UIImpactFeedbackGenerator(style: .light)
-            generator.impactOccurred()
-            return
-        }
-        
-        do {
-            let intensity = CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.25)
-            let sharpness = CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.2)
-            
-            let event = CHHapticEvent(
-                eventType: .hapticTransient,
-                parameters: [intensity, sharpness],
-                relativeTime: 0
-            )
-            
-            let pattern = try CHHapticPattern(events: [event], parameters: [])
-            let player = try engine.makePlayer(with: pattern)
-            try player.start(atTime: 0)
-        } catch {
-            print("Failed to play light tick: \(error)")
-        }
-    }
-    
-    /// Release wave - calming fade for emptying jar
-    func playReleaseWave() {
-        guard CHHapticEngine.capabilitiesForHardware().supportsHaptics,
-              let engine = engine else {
-            // Fallback
-            let generator = UINotificationFeedbackGenerator()
-            generator.notificationOccurred(.success)
-            return
-        }
-        
-        do {
-            var events = [CHHapticEvent]()
-            
-            // Create fading wave pattern over 0.8s
-            let steps = 8
             for i in 0..<steps {
-                let time = Double(i) * 0.1
-                let intensityValue = Float(1.0 - (Double(i) / Double(steps)))
+                let time = Double(i) * (totalDuration / Double(steps))
+                let progress = Double(i) / Double(steps)
                 
-                let intensity = CHHapticEventParameter(
-                    parameterID: .hapticIntensity,
-                    value: intensityValue * 0.7
-                )
-                let sharpness = CHHapticEventParameter(
-                    parameterID: .hapticSharpness,
-                    value: 0.3
-                )
+                // Smooth fade from 0.8 to 0
+                let intensity = Float((1.0 - progress) * 0.8)
                 
                 let event = CHHapticEvent(
                     eventType: .hapticTransient,
-                    parameters: [intensity, sharpness],
-                    relativeTime: time
+                    parameters: [
+                        CHHapticEventParameter(parameterID: .hapticIntensity, value: intensity),
+                        CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.2)
+                    ],
+                    relativeTime: time,
+                    duration: 0.1
                 )
                 events.append(event)
             }
             
             let pattern = try CHHapticPattern(events: events, parameters: [])
             let player = try engine.makePlayer(with: pattern)
-            try player.start(atTime: 0)
+            try player.start(atTime: CHHapticTimeImmediate)
         } catch {
-            print("Failed to play release wave: \(error)")
+            print("Failed to play release haptic: \(error)")
         }
     }
     
-    /// Very soft tick for button taps
-    func playSelection() {
-        guard CHHapticEngine.capabilitiesForHardware().supportsHaptics,
-              let engine = engine else {
-            // Fallback
-            let generator = UISelectionFeedbackGenerator()
-            generator.selectionChanged()
-            return
-        }
-        
-        do {
-            let intensity = CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.15)
-            let sharpness = CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.15)
-            
-            let event = CHHapticEvent(
-                eventType: .hapticTransient,
-                parameters: [intensity, sharpness],
-                relativeTime: 0
-            )
-            
-            let pattern = try CHHapticPattern(events: [event], parameters: [])
-            let player = try engine.makePlayer(with: pattern)
-            try player.start(atTime: 0)
-        } catch {
-            print("Failed to play selection: \(error)")
-        }
-    }
-    
-    /// Debounce haptics to prevent spam (max 1 per 90ms)
-    private func shouldPlayHaptic() -> Bool {
+    private func canPlayHaptic() -> Bool {
         let currentTime = Date().timeIntervalSince1970
-        guard currentTime - lastHapticTime >= minimumHapticInterval else {
-            return false
-        }
-        lastHapticTime = currentTime
-        return true
-    }
-    
-    // Legacy methods for compatibility
-    func playHeavyImpact() {
-        playHeavyThud()
-    }
-    
-    func playLightTap() {
-        playLightTick()
-    }
-    
-    func playSoftRelease() {
-        playReleaseWave()
+        return currentTime - lastHapticTime >= minHapticInterval
     }
 }

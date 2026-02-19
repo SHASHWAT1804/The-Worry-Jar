@@ -7,14 +7,15 @@ struct DailySummaryView: View {
     @State private var entries: [EmotionEntry] = []
     
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(spacing: 24) {
-                // Date navigation
-                DateNavigationView(selectedDate: $selectedDate)
-                    .padding(.top, 20)
-                    .onChange(of: selectedDate) { _ in
-                        loadEntriesForDate()
-                    }
+        NavigationView {
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 24) {
+                    // Date navigation
+                    DateNavigationView(selectedDate: $selectedDate)
+                        .padding(.top, 20)
+                        .onChange(of: selectedDate) { _ in
+                            loadEntriesForDate()
+                        }
                 
                 // Stats Card
                 VStack(spacing: 20) {
@@ -120,8 +121,10 @@ struct DailySummaryView: View {
             Color(UIColor.systemBackground)
                 .ignoresSafeArea()
         )
+        .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             loadEntriesForDate()
+        }
         }
     }
     

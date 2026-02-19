@@ -347,14 +347,8 @@ class JarScene: SKScene, @MainActor SKPhysicsContactDelegate {
         
         updateInnerGlow()
         
-        // Only trigger haptics after initial setup
-        if !isInitialSetup {
-            if type == .heavy {
-                HapticManager.shared.playHeavyThud()
-            } else {
-                HapticManager.shared.playLightTick()
-            }
-        }
+        // Don't trigger haptics here - they'll trigger on collision
+        // This prevents double-haptics
     }
     
     private func updateInnerGlow() {
@@ -385,6 +379,9 @@ class JarScene: SKScene, @MainActor SKPhysicsContactDelegate {
     
     func emptyJar() {
         guard !marbles.isEmpty else { return }
+        
+        // Set initial setup flag to prevent haptics during clear
+        isInitialSetup = true
         
         for marble in marbles {
             for _ in 0..<15 {
@@ -428,11 +425,19 @@ class JarScene: SKScene, @MainActor SKPhysicsContactDelegate {
             SKAction.rotate(byAngle: 0.04, duration: 0.08)
         ]))
         
-        HapticManager.shared.playReleaseWave()
+        // Play coordinated haptic + sound
+        HapticManager.shared.playRelease()
         updateInnerGlow()
+        
+        // Re-enable haptics after a short delay
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            self?.isInitialSetup = false
+        }
     }
     
     func clearJarVisually() {
+        isInitialSetup = true
+        
         for marble in marbles {
             marble.run(SKAction.sequence([
                 SKAction.fadeOut(withDuration: 0.3),
@@ -441,6 +446,11 @@ class JarScene: SKScene, @MainActor SKPhysicsContactDelegate {
         }
         marbles.removeAll()
         updateInnerGlow()
+        
+        // Re-enable haptics after a short delay
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            self?.isInitialSetup = false
+        }
     }
     
     private func restoreMarbles() {
@@ -474,24 +484,22 @@ class JarScene: SKScene, @MainActor SKPhysicsContactDelegate {
         
         if isJarCollision {
             if let marble = marbleA ?? marbleB {
-                if marble.marbleType == .heavy {
-                    if contact.collisionImpulse > 3.0 {
-                        HapticManager.shared.playHeavyThud()
-                        triggerJarShake(intensity: 0.012)
-                    } else {
-                        HapticManager.shared.playMediumBump()
-                    }
-                } else {
-                    HapticManager.shared.playLightTick()
+                // Use new emotionally-aligned haptic system
+                HapticManager.shared.playDrop(for: marble.marbleType)
+                
+                if marble.marbleType == .heavy && contact.collisionImpulse > 3.0 {
+                    triggerJarShake(intensity: 0.012)
                 }
             }
         } else if marbleA != nil && marbleB != nil {
-            let hasHeavy = marbleA?.marbleType == .heavy || marbleB?.marbleType == .heavy
-            
-            if hasHeavy && contact.collisionImpulse > 2.5 {
-                HapticManager.shared.playMediumBump()
-            } else if contact.collisionImpulse > 1.5 {
-                HapticManager.shared.playLightTick()
+            // Marble-to-marble collision - softer feedback
+            if contact.collisionImpulse > 2.5 {
+                let hasHeavy = marbleA?.marbleType == .heavy || marbleB?.marbleType == .heavy
+                if hasHeavy {
+                    HapticManager.shared.playDrop(for: .heavy)
+                } else {
+                    HapticManager.shared.playDrop(for: .light)
+                }
             }
         }
     }

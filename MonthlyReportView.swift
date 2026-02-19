@@ -3,22 +3,21 @@ import SwiftUI
 /// Premium monthly report with real-time updates and smooth animations
 struct MonthlyReportView: View {
     @EnvironmentObject var moodStore: MoodStore
-    @State private var showExport = false
-    @State private var exportText = ""
     
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(spacing: 28) {
-                // Header
-                VStack(spacing: 10) {
-                    Text(currentMonthName)
-                        .font(.system(size: 28, weight: .bold, design: .rounded))
-                    
-                    Text("Monthly Overview")
-                        .font(.system(size: 16, weight: .medium, design: .rounded))
-                        .foregroundColor(.secondary)
-                }
-                .padding(.top, 28)
+        NavigationView {
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 28) {
+                    // Header
+                    VStack(spacing: 10) {
+                        Text(currentMonthName)
+                            .font(.system(size: 28, weight: .bold, design: .rounded))
+                        
+                        Text("Monthly Overview")
+                            .font(.system(size: 16, weight: .medium, design: .rounded))
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.top, 28)
                 
                 // Calendar Heatmap
                 VStack(alignment: .leading, spacing: 16) {
@@ -101,38 +100,6 @@ struct MonthlyReportView: View {
                         .padding(.horizontal, 20)
                     }
                 }
-                
-                // Export Button
-                Button(action: {
-                    exportText = moodStore.exportMonthSummary()
-                    showExport = true
-                }) {
-                    HStack(spacing: 10) {
-                        Image(systemName: "square.and.arrow.up")
-                            .font(.system(size: 16, weight: .semibold))
-                        Text("Export My Month")
-                            .font(.system(size: 17, weight: .semibold, design: .rounded))
-                    }
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 54)
-                    .background(
-                        RoundedRectangle(cornerRadius: 18)
-                            .fill(
-                                LinearGradient(
-                                    colors: [
-                                        Color.blue,
-                                        Color(red: 0.5, green: 0.3, blue: 0.6)
-                                    ],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
-                                )
-                            )
-                            .shadow(color: .blue.opacity(0.3), radius: 15, y: 8)
-                    )
-                }
-                .padding(.horizontal, 20)
-                .padding(.top, 12)
             }
             .padding(.bottom, 40)
         }
@@ -140,8 +107,7 @@ struct MonthlyReportView: View {
             Color(UIColor.systemBackground)
                 .ignoresSafeArea()
         )
-        .sheet(isPresented: $showExport) {
-            ExportSheet(text: exportText)
+        .navigationBarTitleDisplayMode(.inline)
         }
     }
     
@@ -398,72 +364,3 @@ struct StatColumn: View {
     }
 }
 
-/// Premium export sheet with glassmorphism
-struct ExportSheet: View {
-    let text: String
-    @Environment(\.dismiss) var dismiss
-    @State private var copied = false
-    
-    var body: some View {
-        NavigationView {
-            VStack(spacing: 24) {
-                ScrollView {
-                    Text(text)
-                        .font(.system(size: 16, weight: .regular, design: .rounded))
-                        .padding(20)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 16)
-                                    .fill(Color(UIColor.secondarySystemBackground).opacity(0.6))
-                                
-                                RoundedRectangle(cornerRadius: 16)
-                                    .fill(Color.white.opacity(0.2))
-                            }
-                        )
-                        .padding(20)
-                }
-                
-                Button(action: {
-                    UIPasteboard.general.string = text
-                    HapticManager.shared.playSelection()
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-                        copied = true
-                    }
-                    
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                        withAnimation {
-                            copied = false
-                        }
-                    }
-                }) {
-                    HStack(spacing: 10) {
-                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                            .font(.system(size: 16, weight: .semibold))
-                        Text(copied ? "Copied!" : "Copy to Clipboard")
-                            .font(.system(size: 17, weight: .semibold, design: .rounded))
-                    }
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 54)
-                    .background(
-                        RoundedRectangle(cornerRadius: 16)
-                            .fill(copied ? Color.green : Color.blue)
-                    )
-                }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 20)
-            }
-            .navigationTitle("Export Summary")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("Done") {
-                        dismiss()
-                    }
-                    .font(.system(size: 17, weight: .semibold, design: .rounded))
-                }
-            }
-        }
-    }
-}
