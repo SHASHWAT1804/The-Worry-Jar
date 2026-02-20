@@ -8,52 +8,32 @@ final class HapticManager {
     
     private var engine: CHHapticEngine?
     private var lastHapticTime: TimeInterval = 0
-    private let minHapticInterval: TimeInterval = 0.1 // 100ms debounce
+    private let minHapticInterval: TimeInterval = 0.1
     
     private var isEnabled = false
-    private var currentMoodRatio: Float = 0.5 // 0.0 = light, 1.0 = heavy
+    private var currentMoodRatio: Float = 0.5
     
-    private init() {
-        setupEngine()
-    }
+    private init() { setupEngine() }
     
     private func setupEngine() {
         guard CHHapticEngine.capabilitiesForHardware().supportsHaptics else { return }
-        
         do {
             engine = try CHHapticEngine()
-            
-            // Handle engine reset
             engine?.resetHandler = { [weak self] in
-                Task { @MainActor in
-                    do {
-                        try self?.engine?.start()
-                    } catch {
-                        print("Failed to restart haptic engine: \(error)")
-                    }
-                }
+                Task { @MainActor in try? self?.engine?.start() }
             }
-            
-            // Handle engine stop
-            engine?.stoppedHandler = { reason in
-                print("Haptic engine stopped: \(reason)")
-            }
+            engine?.stoppedHandler = { _ in }
         } catch {
-            print("Failed to create haptic engine: \(error)")
+            print("Haptic engine init failed: \(error)")
         }
     }
     
-    // MARK: - Enable/Disable (Battery Saving)
+    // MARK: - Enable / Disable
     
     func enable() {
         guard !isEnabled else { return }
         isEnabled = true
-        
-        do {
-            try engine?.start()
-        } catch {
-            print("Failed to start haptic engine: \(error)")
-        }
+        try? engine?.start()
     }
     
     func disable() {
@@ -71,68 +51,154 @@ final class HapticManager {
     func playDrop(for type: MarbleType) {
         guard isEnabled, canPlayHaptic() else { return }
         
-        // Calculate intensity based on marble type AND overall mood
         let baseIntensity: Float
         let baseSharpness: Float
         
         switch type {
         case .heavy:
-            baseIntensity = 0.7
-            baseSharpness = 0.3
+            baseIntensity = 0.7; baseSharpness = 0.3
         case .light:
-            baseIntensity = 0.2
-            baseSharpness = 0.7
+            baseIntensity = 0.2; baseSharpness = 0.7
         }
         
-        // Adjust intensity based on jar mood
-        // Light mood (0.0-0.3): reduce intensity
-        // Neutral (0.3-0.6): normal
-        // Heavy mood (0.6-1.0): increase intensity
-        let moodMultiplier: Float
-        if currentMoodRatio < 0.3 {
-            moodMultiplier = 0.7 // Softer when jar is light
-        } else if currentMoodRatio > 0.6 {
-            moodMultiplier = 1.2 // Stronger when jar is heavy
-        } else {
-            moodMultiplier = 1.0
-        }
+        let moodMul: Float
+        if currentMoodRatio < 0.3 { moodMul = 0.7 }
+        else if currentMoodRatio > 0.6 { moodMul = 1.2 }
+        else { moodMul = 1.0 }
         
-        let finalIntensity = min(baseIntensity * moodMultiplier, 1.0)
+        playCustomPattern(intensity: min(baseIntensity * moodMul, 1.0), sharpness: baseSharpness, duration: 0.08)
         
-        playCustomPattern(intensity: finalIntensity, sharpness: baseSharpness, duration: 0.08)
-        
-        // Play coordinated sound
-        let marbleType = type
+        let mt = type
         Task { @MainActor in
-            if marbleType == .heavy {
-                SoundManager.shared.playHeavyDrop()
-            } else {
-                SoundManager.shared.playLightDrop()
-            }
+            if mt == .heavy { SoundManager.shared.playHeavyDrop() }
+            else { SoundManager.shared.playLightDrop() }
         }
     }
     
     func playRelease() {
         guard isEnabled else { return }
-        
-        // Calming release pattern - most satisfying haptic
         playReleasePattern()
-        Task { @MainActor in
-            SoundManager.shared.playRelease()
-        }
+        Task { @MainActor in SoundManager.shared.playRelease() }
     }
     
+    // MARK: - UI Haptics (always available, nonisolated)
+    
     nonisolated func playSelection() {
-        // Light selection feedback (always enabled for UI)
-        let generator = UIImpactFeedbackGenerator(style: .light)
-        generator.impactOccurred()
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+    
+    nonisolated func playMediumImpact() {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+    }
+    
+    nonisolated func playSuccess() {
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+    }
+    
+    // MARK: - Breathing Haptics
+    
+    /// Gentle rising haptic that syncs with inhale — soft crescendo
+    func playBreathInhale() {
+        guard let engine = engine else { return }
+        do {
+            var events: [CHHapticEvent] = []
+            let steps = 6
+            let dur = 0.6
+            for i in 0..<steps {
+                let t = Double(i) * (dur / Double(steps))
+                let progress = Float(i) / Float(steps)
+                // Gentle ramp from 0.1 → 0.4
+                let intensity = 0.1 + progress * 0.3
+                events.append(CHHapticEvent(
+                    eventType: .hapticTransient,
+                    parameters: [
+                        CHHapticEventParameter(parameterID: .hapticIntensity, value: intensity),
+                        CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.15)
+                    ],
+                    relativeTime: t, duration: 0.06
+                ))
+            }
+            let pattern = try CHHapticPattern(events: events, parameters: [])
+            let player = try engine.makePlayer(with: pattern)
+            try player.start(atTime: CHHapticTimeImmediate)
+        } catch {}
+    }
+    
+    /// Soft fading haptic that syncs with exhale — gentle decrescendo
+    func playBreathExhale() {
+        guard let engine = engine else { return }
+        do {
+            var events: [CHHapticEvent] = []
+            let steps = 5
+            let dur = 0.5
+            for i in 0..<steps {
+                let t = Double(i) * (dur / Double(steps))
+                let progress = Float(i) / Float(steps)
+                // Gentle fade from 0.35 → 0.05
+                let intensity: Float = 0.35 - progress * 0.3
+                events.append(CHHapticEvent(
+                    eventType: .hapticTransient,
+                    parameters: [
+                        CHHapticEventParameter(parameterID: .hapticIntensity, value: intensity),
+                        CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.1)
+                    ],
+                    relativeTime: t, duration: 0.06
+                ))
+            }
+            let pattern = try CHHapticPattern(events: events, parameters: [])
+            let player = try engine.makePlayer(with: pattern)
+            try player.start(atTime: CHHapticTimeImmediate)
+        } catch {}
+    }
+    
+    /// Single soft tick for hold phase transition
+    func playBreathTick() {
+        guard let engine = engine else { return }
+        do {
+            let event = CHHapticEvent(
+                eventType: .hapticTransient,
+                parameters: [
+                    CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.18),
+                    CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.08)
+                ],
+                relativeTime: 0, duration: 0.04
+            )
+            let pattern = try CHHapticPattern(events: [event], parameters: [])
+            let player = try engine.makePlayer(with: pattern)
+            try player.start(atTime: CHHapticTimeImmediate)
+        } catch {}
+    }
+    
+    /// Subtle success haptic when a full breathing cycle completes — two soft taps
+    func playBreathCycleComplete() {
+        guard let engine = engine else { return }
+        do {
+            let tap1 = CHHapticEvent(
+                eventType: .hapticTransient,
+                parameters: [
+                    CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.25),
+                    CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.12)
+                ],
+                relativeTime: 0, duration: 0.05
+            )
+            let tap2 = CHHapticEvent(
+                eventType: .hapticTransient,
+                parameters: [
+                    CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.35),
+                    CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.15)
+                ],
+                relativeTime: 0.12, duration: 0.05
+            )
+            let pattern = try CHHapticPattern(events: [tap1, tap2], parameters: [])
+            let player = try engine.makePlayer(with: pattern)
+            try player.start(atTime: CHHapticTimeImmediate)
+        } catch {}
     }
     
     // MARK: - Custom Patterns
     
     private func playCustomPattern(intensity: Float, sharpness: Float, duration: TimeInterval) {
         guard let engine = engine else { return }
-        
         do {
             let event = CHHapticEvent(
                 eventType: .hapticTransient,
@@ -140,59 +206,39 @@ final class HapticManager {
                     CHHapticEventParameter(parameterID: .hapticIntensity, value: intensity),
                     CHHapticEventParameter(parameterID: .hapticSharpness, value: sharpness)
                 ],
-                relativeTime: 0,
-                duration: duration
+                relativeTime: 0, duration: duration
             )
-            
             let pattern = try CHHapticPattern(events: [event], parameters: [])
             let player = try engine.makePlayer(with: pattern)
             try player.start(atTime: CHHapticTimeImmediate)
-            
             lastHapticTime = Date().timeIntervalSince1970
-        } catch {
-            print("Failed to play haptic: \(error)")
-        }
+        } catch {}
     }
     
     private func playReleasePattern() {
         guard let engine = engine else { return }
-        
         do {
             var events: [CHHapticEvent] = []
-            
-            // Create calming fade-out wave (0.8-1.2s)
-            let steps = 10
-            let totalDuration = 1.0
-            
+            let steps = 8; let dur = 0.8
             for i in 0..<steps {
-                let time = Double(i) * (totalDuration / Double(steps))
-                let progress = Double(i) / Double(steps)
-                
-                // Smooth fade from 0.8 to 0
-                let intensity = Float((1.0 - progress) * 0.8)
-                
-                let event = CHHapticEvent(
+                let t = Double(i) * (dur / Double(steps))
+                let intensity = Float((1.0 - Double(i) / Double(steps)) * 0.7)
+                events.append(CHHapticEvent(
                     eventType: .hapticTransient,
                     parameters: [
                         CHHapticEventParameter(parameterID: .hapticIntensity, value: intensity),
                         CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.2)
                     ],
-                    relativeTime: time,
-                    duration: 0.1
-                )
-                events.append(event)
+                    relativeTime: t, duration: 0.08
+                ))
             }
-            
             let pattern = try CHHapticPattern(events: events, parameters: [])
             let player = try engine.makePlayer(with: pattern)
             try player.start(atTime: CHHapticTimeImmediate)
-        } catch {
-            print("Failed to play release haptic: \(error)")
-        }
+        } catch {}
     }
     
     private func canPlayHaptic() -> Bool {
-        let currentTime = Date().timeIntervalSince1970
-        return currentTime - lastHapticTime >= minHapticInterval
+        Date().timeIntervalSince1970 - lastHapticTime >= minHapticInterval
     }
 }

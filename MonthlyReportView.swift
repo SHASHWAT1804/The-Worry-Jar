@@ -1,366 +1,408 @@
 import SwiftUI
 
-/// Premium monthly report with real-time updates and smooth animations
+// MARK: - Monthly Report
+
 struct MonthlyReportView: View {
     @EnvironmentObject var moodStore: MoodStore
+    @Environment(\.colorScheme) var colorScheme
+    @State private var selectedMonth = Date()
+    @State private var stats = MonthStats()
+    @State private var animateCharts = false
     
     var body: some View {
         NavigationView {
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 28) {
-                    // Header
-                    VStack(spacing: 10) {
-                        Text(currentMonthName)
-                            .font(.system(size: 28, weight: .bold, design: .rounded))
-                        
-                        Text("Monthly Overview")
-                            .font(.system(size: 16, weight: .medium, design: .rounded))
-                            .foregroundColor(.secondary)
-                    }
-                    .padding(.top, 28)
-                
-                // Calendar Heatmap
-                VStack(alignment: .leading, spacing: 16) {
-                    Text("Daily Activity")
-                        .font(.system(size: 20, weight: .semibold, design: .rounded))
-                        .padding(.horizontal, 20)
-                    
-                    CalendarHeatmap(entries: moodStore.monthlyStats.entries)
-                        .padding(.horizontal, 20)
-                }
-                
-                // Statistics Card
-                VStack(spacing: 24) {
-                    HStack(spacing: 36) {
-                        StatColumn(
-                            value: "\(moodStore.monthlyStats.total)",
-                            label: "Total",
-                            color: .blue
-                        )
-                        
-                        StatColumn(
-                            value: "\(String(format: "%.0f", moodStore.monthlyStats.heavyPercentage * 100))%",
-                            label: "Heavy",
-                            color: Color(red: 0.5, green: 0.3, blue: 0.6)
-                        )
-                        
-                        StatColumn(
-                            value: "\(String(format: "%.0f", (1.0 - moodStore.monthlyStats.heavyPercentage) * 100))%",
-                            label: "Light",
-                            color: Color(red: 0.4, green: 0.8, blue: 0.95)
-                        )
-                    }
-                    
-                    if let mostFrequent = moodStore.monthlyStats.mostFrequent {
-                        VStack(spacing: 10) {
-                            Text("Most Frequent")
-                                .font(.system(size: 13, weight: .medium, design: .rounded))
-                                .foregroundColor(.secondary)
-                            
-                            Text(mostFrequent)
-                                .font(.system(size: 18, weight: .semibold, design: .rounded))
-                                .foregroundColor(.primary)
-                        }
+                VStack(spacing: 18) {
+                    MonthNavigationView(selectedMonth: $selectedMonth)
                         .padding(.top, 8)
+                        .onChange(of: selectedMonth) { _ in
+                            withAnimation(.easeInOut(duration: 0.25)) { reloadStats() }
+                        }
+                    
+                    if stats.total > 0 {
+                        overviewCard
+                            .transition(.scale(scale: 0.95).combined(with: .opacity))
+                        
+                        balanceCard
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                        
+                        heatmapCard
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                        
+                        topEmotionsCard
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    } else {
+                        emptyMonth
+                            .transition(.opacity)
                     }
                 }
-                .padding(28)
-                .background(
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 24)
-                            .fill(Color(UIColor.secondarySystemBackground).opacity(0.6))
-                        
-                        RoundedRectangle(cornerRadius: 24)
-                            .fill(
-                                LinearGradient(
-                                    colors: [
-                                        Color.white.opacity(0.4),
-                                        Color.white.opacity(0.1)
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                    }
-                    .shadow(color: .black.opacity(0.06), radius: 20, y: 10)
-                )
-                .padding(.horizontal, 20)
-                
-                // Simple Bar Chart
-                if moodStore.monthlyStats.total > 0 {
-                    VStack(alignment: .leading, spacing: 16) {
-                        Text("Emotion Balance")
-                            .font(.system(size: 20, weight: .semibold, design: .rounded))
-                            .padding(.horizontal, 20)
-                        
-                        EmotionBarChart(
-                            heavyCount: moodStore.monthlyStats.heavy,
-                            lightCount: moodStore.monthlyStats.light
-                        )
-                        .padding(.horizontal, 20)
-                    }
+                .padding(.horizontal, DS.spacing)
+                .padding(.bottom, 36)
+                .animation(.spring(response: 0.4, dampingFraction: 0.85), value: stats.total)
+            }
+            .background(Color(UIColor.systemBackground).ignoresSafeArea())
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text("Monthly")
+                        .font(.system(size: 17, weight: .semibold, design: .rounded))
+                        .foregroundColor(.primary.opacity(0.8))
                 }
             }
-            .padding(.bottom, 40)
-        }
-        .background(
-            Color(UIColor.systemBackground)
-                .ignoresSafeArea()
-        )
-        .navigationBarTitleDisplayMode(.inline)
+            .onAppear { reloadStats() }
         }
     }
-    
-    private var currentMonthName: String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "MMMM yyyy"
-        return formatter.string(from: Date())
-    }
-}
 
-/// Premium calendar heatmap with smooth colors
-struct CalendarHeatmap: View {
-    let entries: [EmotionEntry]
-    @Environment(\.colorScheme) var colorScheme
+    // MARK: - Overview Card
     
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 7)
-    private let calendar = Calendar.current
-    
-    var body: some View {
-        VStack(spacing: 12) {
-            // Day labels
-            HStack(spacing: 6) {
-                ForEach(["S", "M", "T", "W", "T", "F", "S"], id: \.self) { day in
-                    Text(day)
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
-                        .foregroundColor(.secondary)
-                        .frame(maxWidth: .infinity)
-                }
+    private var overviewCard: some View {
+        VStack(spacing: 16) {
+            HStack(spacing: 0) {
+                statBlock("\(stats.total)", "Total", DS.accent)
+                dividerLine
+                statBlock("\(stats.heavy)", "Heavy", DS.heavy)
+                dividerLine
+                statBlock("\(stats.light)", "Light", DS.light)
             }
             
-            // Calendar grid
-            LazyVGrid(columns: columns, spacing: 6) {
-                ForEach(daysInMonth, id: \.self) { date in
-                    if let date = date {
-                        DayCell(date: date, intensity: intensityForDate(date))
-                    } else {
-                        Color.clear
-                            .aspectRatio(1, contentMode: .fit)
-                    }
+            if let freq = stats.mostFrequent {
+                HStack(spacing: 6) {
+                    Image(systemName: "star.fill")
+                        .font(.system(size: 10))
+                        .foregroundStyle(DS.accent.opacity(0.6))
+                    Text("Most frequent: \(freq)")
+                        .font(.system(size: 13, weight: .medium, design: .rounded))
+                        .foregroundColor(.primary.opacity(0.6))
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background(Capsule().fill(DS.accent.opacity(colorScheme == .dark ? 0.1 : 0.06)))
+            }
+        }
+        .padding(22)
+        .frame(maxWidth: .infinity)
+        .background(
+            RoundedRectangle(cornerRadius: DS.cardRadius, style: .continuous)
+                .fill(DS.cardBackground(colorScheme))
+                .shadow(color: DS.cardShadow, radius: DS.cardShadowRadius, y: 6)
+        )
+    }
+    
+    private func statBlock(_ value: String, _ label: String, _ color: Color) -> some View {
+        VStack(spacing: 4) {
+            Text(value)
+                .font(.system(size: 26, weight: .bold, design: .rounded))
+                .foregroundStyle(color)
+                .contentTransition(.numericText())
+            Text(label)
+                .font(.system(size: 11, weight: .medium, design: .rounded))
+                .foregroundColor(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+    }
+    
+    private var dividerLine: some View {
+        Rectangle()
+            .fill(Color.primary.opacity(0.06))
+            .frame(width: 1, height: 36)
+    }
+    
+    // MARK: - Balance Card (Horizontal Bar)
+    
+    private var balanceCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Balance")
+                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                .foregroundColor(.primary.opacity(0.7))
+            
+            GeometryReader { geo in
+                let heavyW = animateCharts ? geo.size.width * CGFloat(stats.heavyPercentage) : 0
+                let lightW = animateCharts ? geo.size.width * (1.0 - CGFloat(stats.heavyPercentage)) : 0
+                
+                HStack(spacing: 2) {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(DS.heavy)
+                        .frame(width: max(heavyW, 4))
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(DS.light)
+                        .frame(width: max(lightW, 4))
+                }
+                .animation(.spring(response: 0.6, dampingFraction: 0.8), value: animateCharts)
+            }
+            .frame(height: 14)
+            
+            HStack {
+                HStack(spacing: 5) {
+                    Circle().fill(DS.heavy).frame(width: 7, height: 7)
+                    Text("\(Int(stats.heavyPercentage * 100))% Heavy")
+                        .font(.system(size: 11, weight: .medium, design: .rounded))
+                        .foregroundColor(.secondary)
+                }
+                Spacer()
+                HStack(spacing: 5) {
+                    Circle().fill(DS.light).frame(width: 7, height: 7)
+                    Text("\(Int((1.0 - stats.heavyPercentage) * 100))% Light")
+                        .font(.system(size: 11, weight: .medium, design: .rounded))
+                        .foregroundColor(.secondary)
                 }
             }
         }
         .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            ZStack {
-                RoundedRectangle(cornerRadius: 20)
-                    .fill(Color(UIColor.secondarySystemBackground).opacity(0.5))
-                
-                RoundedRectangle(cornerRadius: 20)
-                    .fill(Color.white.opacity(0.2))
-            }
+            RoundedRectangle(cornerRadius: DS.cardRadius, style: .continuous)
+                .fill(DS.cardBackground(colorScheme))
+                .shadow(color: DS.cardShadow, radius: DS.cardShadowRadius, y: 6)
+        )
+        .onAppear {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { animateCharts = true }
+        }
+    }
+
+    // MARK: - Heatmap Card
+    
+    private var heatmapCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Daily Activity")
+                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                .foregroundColor(.primary.opacity(0.7))
+            
+            CalendarHeatmap(entries: stats.entries, referenceDate: selectedMonth)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: DS.cardRadius, style: .continuous)
+                .fill(DS.cardBackground(colorScheme))
+                .shadow(color: DS.cardShadow, radius: DS.cardShadowRadius, y: 6)
         )
     }
     
-    private var daysInMonth: [Date?] {
-        let now = Date()
-        guard let range = calendar.range(of: .day, in: .month, for: now),
-              let firstDay = calendar.date(from: calendar.dateComponents([.year, .month], from: now)) else {
-            return []
-        }
-        
-        let firstWeekday = calendar.component(.weekday, from: firstDay)
-        var days: [Date?] = Array(repeating: nil, count: firstWeekday - 1)
-        
-        for day in range {
-            if let date = calendar.date(byAdding: .day, value: day - 1, to: firstDay) {
-                days.append(date)
+    // MARK: - Top Emotions Card
+    
+    private var topEmotionsCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Top Emotions")
+                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                .foregroundColor(.primary.opacity(0.7))
+            
+            let grouped = Dictionary(grouping: stats.entries, by: { $0.emotionName })
+            let sorted = grouped.sorted { $0.value.count > $1.value.count }
+            let top = Array(sorted.prefix(5))
+            
+            ForEach(top, id: \.key) { name, items in
+                EmotionRow(
+                    name: name,
+                    count: items.count,
+                    total: stats.total,
+                    isHeavy: items.first?.isHeavy ?? true,
+                    colorScheme: colorScheme
+                )
             }
         }
-        
-        return days
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: DS.cardRadius, style: .continuous)
+                .fill(DS.cardBackground(colorScheme))
+                .shadow(color: DS.cardShadow, radius: DS.cardShadowRadius, y: 6)
+        )
     }
     
-    private func intensityForDate(_ date: Date) -> Double {
-        let dayEntries = entries.filter { calendar.isDate($0.date, inSameDayAs: date) }
-        guard !dayEntries.isEmpty else { return 0 }
-        
-        let heavyRatio = MoodStore.shared.heavyPercentage(for: dayEntries)
-        return heavyRatio
+    // MARK: - Empty Month
+    
+    private var emptyMonth: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "calendar")
+                .font(.system(size: 36, weight: .light))
+                .foregroundStyle(
+                    LinearGradient(
+                        colors: [DS.accent.opacity(0.5), DS.light.opacity(0.5)],
+                        startPoint: .topLeading, endPoint: .bottomTrailing
+                    )
+                )
+            Text("No entries this month")
+                .font(.system(size: 16, weight: .semibold, design: .rounded))
+                .foregroundColor(.primary.opacity(0.6))
+        }
+        .padding(.vertical, 60)
+        .frame(maxWidth: .infinity)
+    }
+    
+    // MARK: - Data
+    
+    private func reloadStats() {
+        stats = moodStore.statsForMonth(selectedMonth)
+        animateCharts = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { animateCharts = true }
     }
 }
 
-/// Premium day cell with gradient fills
+// MARK: - Month Navigation
+
+struct MonthNavigationView: View {
+    @Binding var selectedMonth: Date
+    @Environment(\.colorScheme) var colorScheme
+    
+    private var isCurrentMonth: Bool {
+        Calendar.current.isDate(selectedMonth, equalTo: Date(), toGranularity: .month)
+    }
+    
+    private var monthLabel: String {
+        let f = DateFormatter(); f.dateFormat = "MMMM yyyy"
+        return f.string(from: selectedMonth)
+    }
+    
+    var body: some View {
+        HStack(spacing: 16) {
+            Button { shift(-1) } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(DS.accent)
+                    .frame(width: 34, height: 34)
+                    .background(Circle().fill(DS.accent.opacity(colorScheme == .dark ? 0.15 : 0.08)))
+            }
+            
+            VStack(spacing: 2) {
+                Text(monthLabel)
+                    .font(.system(size: 16, weight: .bold, design: .rounded))
+                if isCurrentMonth {
+                    Text("Current Month")
+                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                        .foregroundColor(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .contentTransition(.numericText())
+            
+            Button { shift(1) } label: {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(isCurrentMonth ? .secondary.opacity(0.4) : DS.accent)
+                    .frame(width: 34, height: 34)
+                    .background(Circle().fill(
+                        isCurrentMonth
+                            ? Color.secondary.opacity(0.06)
+                            : DS.accent.opacity(colorScheme == .dark ? 0.15 : 0.08)
+                    ))
+            }
+            .disabled(isCurrentMonth)
+        }
+        .padding(.horizontal, 4)
+    }
+    
+    private func shift(_ months: Int) {
+        HapticManager.shared.playSelection()
+        withAnimation(.easeInOut(duration: 0.2)) {
+            if let d = Calendar.current.date(byAdding: .month, value: months, to: selectedMonth) {
+                // Don't go past current month
+                if d <= Date() || months < 0 {
+                    selectedMonth = d
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Calendar Heatmap
+
+struct CalendarHeatmap: View {
+    let entries: [EmotionEntry]
+    var referenceDate: Date = Date()
+    @Environment(\.colorScheme) var colorScheme
+    
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 5), count: 7)
+    private let cal = Calendar.current
+    
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 5) {
+                ForEach(["S","M","T","W","T","F","S"], id: \.self) { d in
+                    Text(d)
+                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                        .foregroundColor(.secondary.opacity(0.7))
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            LazyVGrid(columns: columns, spacing: 5) {
+                ForEach(days, id: \.self) { date in
+                    if let date = date {
+                        DayCell(date: date, intensity: intensity(for: date), isToday: cal.isDateInToday(date))
+                    } else {
+                        Color.clear.aspectRatio(1, contentMode: .fit)
+                    }
+                }
+            }
+        }
+    }
+    
+    private var days: [Date?] {
+        guard let range = cal.range(of: .day, in: .month, for: referenceDate),
+              let first = cal.date(from: cal.dateComponents([.year, .month], from: referenceDate)) else { return [] }
+        var d: [Date?] = Array(repeating: nil, count: cal.component(.weekday, from: first) - 1)
+        for day in range {
+            if let date = cal.date(byAdding: .day, value: day - 1, to: first) { d.append(date) }
+        }
+        return d
+    }
+    
+    private func intensity(for date: Date) -> Double {
+        let de = entries.filter { cal.isDate($0.date, inSameDayAs: date) }
+        guard !de.isEmpty else { return 0 }
+        return MoodStore.shared.heavyPercentage(for: de)
+    }
+}
+
+// MARK: - Day Cell
+
 struct DayCell: View {
     let date: Date
     let intensity: Double
-    @Environment(\.colorScheme) private var colorScheme
+    var isToday: Bool = false
+    @Environment(\.colorScheme) var colorScheme
     
     var body: some View {
-        VStack(spacing: 2) {
-            Text("\(Calendar.current.component(.day, from: date))")
-                .font(.system(size: 13, weight: .semibold, design: .rounded))
-                .foregroundColor(intensity > 0 ? .white : .primary.opacity(0.6))
-        }
-        .frame(maxWidth: .infinity)
-        .aspectRatio(1, contentMode: .fit)
-        .background(
-            RoundedRectangle(cornerRadius: 8)
-                .fill(cellGradient)
-        )
+        Text("\(Calendar.current.component(.day, from: date))")
+            .font(.system(size: 11, weight: isToday ? .bold : .semibold, design: .rounded))
+            .foregroundColor(intensity > 0 ? .white : (isToday ? DS.accent : .primary.opacity(0.55)))
+            .frame(maxWidth: .infinity)
+            .aspectRatio(1, contentMode: .fit)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(cellColor)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .stroke(isToday ? DS.accent : .clear, lineWidth: 1.5)
+            )
     }
     
-    private var cellGradient: LinearGradient {
+    private var cellColor: Color {
         if intensity == 0 {
-            if colorScheme == .dark {
-                return LinearGradient(
-                    colors: [
-                        Color(UIColor.tertiarySystemBackground).opacity(0.6),
-                        Color(UIColor.tertiarySystemBackground).opacity(0.4)
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            } else {
-                return LinearGradient(
-                    colors: [
-                        Color(UIColor.tertiarySystemBackground).opacity(0.5),
-                        Color(UIColor.tertiarySystemBackground).opacity(0.3)
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            }
+            return Color(UIColor.tertiarySystemBackground).opacity(colorScheme == .dark ? 0.5 : 0.45)
         } else if intensity > 0.6 {
-            return LinearGradient(
-                colors: [
-                    Color(red: 0.5, green: 0.3, blue: 0.6).opacity(colorScheme == .dark ? 0.9 : 1.0),
-                    Color(red: 0.45, green: 0.25, blue: 0.55).opacity(colorScheme == .dark ? 0.8 : 1.0)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
+            return DS.heavy.opacity(colorScheme == .dark ? 0.8 : 0.85)
         } else if intensity > 0.3 {
-            return LinearGradient(
-                colors: [
-                    Color.blue.opacity(colorScheme == .dark ? 0.8 : 0.7),
-                    Color.blue.opacity(colorScheme == .dark ? 0.7 : 0.6)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
+            return DS.accent.opacity(colorScheme == .dark ? 0.65 : 0.6)
         } else {
-            return LinearGradient(
-                colors: [
-                    Color(red: 0.4, green: 0.8, blue: 0.95).opacity(colorScheme == .dark ? 0.8 : 1.0),
-                    Color(red: 0.5, green: 0.85, blue: 1.0).opacity(colorScheme == .dark ? 0.7 : 1.0)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
+            return DS.light.opacity(colorScheme == .dark ? 0.7 : 0.8)
         }
     }
 }
 
-/// Premium bar chart with smooth gradients
-struct EmotionBarChart: View {
-    let heavyCount: Int
-    let lightCount: Int
-    
-    private var maxCount: Int {
-        max(heavyCount, lightCount, 1)
-    }
-    
-    var body: some View {
-        VStack(spacing: 20) {
-            HStack(alignment: .bottom, spacing: 50) {
-                // Heavy bar
-                VStack(spacing: 12) {
-                    Text("\(heavyCount)")
-                        .font(.system(size: 20, weight: .bold, design: .rounded))
-                        .foregroundColor(Color(red: 0.5, green: 0.3, blue: 0.6))
-                        .contentTransition(.numericText())
-                    
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color(red: 0.5, green: 0.3, blue: 0.6),
-                                    Color(red: 0.45, green: 0.25, blue: 0.55)
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                        .frame(width: 90, height: CGFloat(heavyCount) / CGFloat(maxCount) * 160)
-                    
-                    Text("Heavy")
-                        .font(.system(size: 14, weight: .semibold, design: .rounded))
-                        .foregroundColor(.secondary)
-                }
-                
-                // Light bar
-                VStack(spacing: 12) {
-                    Text("\(lightCount)")
-                        .font(.system(size: 20, weight: .bold, design: .rounded))
-                        .foregroundColor(Color(red: 0.4, green: 0.8, blue: 0.95))
-                        .contentTransition(.numericText())
-                    
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color(red: 0.4, green: 0.8, blue: 0.95),
-                                    Color(red: 0.5, green: 0.85, blue: 1.0)
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                        .frame(width: 90, height: CGFloat(lightCount) / CGFloat(maxCount) * 160)
-                    
-                    Text("Light")
-                        .font(.system(size: 14, weight: .semibold, design: .rounded))
-                        .foregroundColor(.secondary)
-                }
-            }
-        }
-        .padding(28)
-        .background(
-            ZStack {
-                RoundedRectangle(cornerRadius: 20)
-                    .fill(Color(UIColor.secondarySystemBackground).opacity(0.5))
-                
-                RoundedRectangle(cornerRadius: 20)
-                    .fill(Color.white.opacity(0.2))
-            }
-        )
-    }
-}
+// MARK: - Stat Column (kept for compatibility)
 
-/// Stat column for monthly stats
 struct StatColumn: View {
-    let value: String
-    let label: String
-    let color: Color
-    
+    let value: String; let label: String; let color: Color
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 6) {
             Text(value)
-                .font(.system(size: 32, weight: .bold, design: .rounded))
-                .foregroundStyle(
-                    LinearGradient(
-                        colors: [color, color.opacity(0.8)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
+                .font(.system(size: 28, weight: .bold, design: .rounded))
+                .foregroundStyle(color)
                 .contentTransition(.numericText())
-            
             Text(label)
-                .font(.system(size: 13, weight: .medium, design: .rounded))
+                .font(.system(size: 11, weight: .medium, design: .rounded))
                 .foregroundColor(.secondary)
         }
     }
 }
-

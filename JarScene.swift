@@ -10,8 +10,8 @@ class JarScene: SKScene, @MainActor SKPhysicsContactDelegate {
     private var lastContactTime: TimeInterval = 0
     private var isInitialSetup = true
     
-    // Jar capacity limit - increased for better visual filling
-    private let maxMarbles = 50
+    // Jar capacity — adjusted for larger marble size
+    private let maxMarbles = 35
     
     // Jar dimensions (stored for physics calculations)
     private var jarWidth: CGFloat = 0
@@ -47,8 +47,8 @@ class JarScene: SKScene, @MainActor SKPhysicsContactDelegate {
     private func setupJar() {
         guard size.width > 0 && size.height > 0 else { return }
         
-        // Store jar dimensions - moved higher for better visibility
-        jarWidth = size.width * 0.72
+        // Store jar dimensions — wider for larger marbles
+        jarWidth = size.width * 0.78
         jarHeight = size.height * 0.50
         jarX = size.width / 2
         jarY = size.height * 0.25

@@ -135,6 +135,22 @@ class MoodStore: ObservableObject {
         }
     }
     
+    func entriesForMonth(_ date: Date) -> [EmotionEntry] {
+        let calendar = Calendar.current
+        return entries.filter { calendar.isDate($0.date, equalTo: date, toGranularity: .month) }
+    }
+    
+    func statsForMonth(_ date: Date) -> MonthStats {
+        let monthEntries = entriesForMonth(date)
+        return MonthStats(
+            total: monthEntries.count,
+            heavy: monthEntries.filter { $0.isHeavy }.count,
+            light: monthEntries.filter { !$0.isHeavy }.count,
+            entries: monthEntries,
+            mostFrequent: mostFrequentEmotion(in: monthEntries)
+        )
+    }
+    
     func heavyPercentage(for entries: [EmotionEntry]) -> Double {
         guard !entries.isEmpty else { return 0 }
         let heavyCount = entries.filter { $0.isHeavy }.count

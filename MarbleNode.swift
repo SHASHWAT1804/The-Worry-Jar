@@ -11,10 +11,13 @@ class MarbleNode: SKShapeNode {
     let marbleType: MarbleType
     private var glowNode: SKShapeNode?
     
+    // Larger base radii for more visual presence
+    static let heavyRadius: CGFloat = 24
+    static let lightRadius: CGFloat = 20
+    
     init(type: MarbleType) {
         self.marbleType = type
         super.init()
-        
         setupAppearance()
         setupPhysics()
         addInitialRotation()
@@ -24,111 +27,112 @@ class MarbleNode: SKShapeNode {
         fatalError("init(coder:) has not been implemented")
     }
     
+    private var baseRadius: CGFloat {
+        marbleType == .heavy ? Self.heavyRadius : Self.lightRadius
+    }
+    
     private func setupAppearance() {
-        // Size variance ±10% for organic look
-        let baseRadius: CGFloat = marbleType == .heavy ? 18 : 15
         let variance = baseRadius * 0.1
         let radius = baseRadius + CGFloat.random(in: -variance...variance)
         
-        // Set z-position to ensure marbles are visible
         zPosition = 10
         
         switch marbleType {
         case .heavy:
-            // Dark solid colors with subtle variation
-            let baseColors: [(UIColor, UIColor)] = [
-                (UIColor(red: 0.35, green: 0.25, blue: 0.45, alpha: 1.0), UIColor(red: 0.40, green: 0.30, blue: 0.50, alpha: 1.0)),
-                (UIColor(red: 0.25, green: 0.35, blue: 0.50, alpha: 1.0), UIColor(red: 0.30, green: 0.40, blue: 0.55, alpha: 1.0)),
-                (UIColor(red: 0.45, green: 0.25, blue: 0.40, alpha: 1.0), UIColor(red: 0.50, green: 0.30, blue: 0.45, alpha: 1.0))
+            let palettes: [(UIColor, UIColor)] = [
+                (UIColor(red: 0.35, green: 0.25, blue: 0.45, alpha: 1.0),
+                 UIColor(red: 0.40, green: 0.30, blue: 0.50, alpha: 1.0)),
+                (UIColor(red: 0.25, green: 0.35, blue: 0.50, alpha: 1.0),
+                 UIColor(red: 0.30, green: 0.40, blue: 0.55, alpha: 1.0)),
+                (UIColor(red: 0.45, green: 0.25, blue: 0.40, alpha: 1.0),
+                 UIColor(red: 0.50, green: 0.30, blue: 0.45, alpha: 1.0))
             ]
+            let colors = palettes.randomElement()!
             
-            let colors = baseColors.randomElement()!
-            
-            // Main marble body
             let circle = SKShapeNode(circleOfRadius: radius)
             circle.fillColor = colors.0
             circle.strokeColor = colors.1.withAlphaComponent(0.8)
-            circle.lineWidth = 1.0
-            
+            circle.lineWidth = 1.2
             self.path = circle.path
             self.fillColor = circle.fillColor
             self.strokeColor = circle.strokeColor
             self.lineWidth = circle.lineWidth
             
-            // Highlight for depth (top-left)
-            let highlight = SKShapeNode(circleOfRadius: radius * 0.35)
-            highlight.fillColor = UIColor.white.withAlphaComponent(0.25)
-            highlight.strokeColor = .clear
-            highlight.position = CGPoint(x: -radius * 0.35, y: radius * 0.35)
-            highlight.zPosition = 1
-            addChild(highlight)
+            // Specular highlight
+            let hl = SKShapeNode(circleOfRadius: radius * 0.38)
+            hl.fillColor = UIColor.white.withAlphaComponent(0.28)
+            hl.strokeColor = .clear
+            hl.position = CGPoint(x: -radius * 0.3, y: radius * 0.3)
+            hl.zPosition = 1
+            addChild(hl)
+            
+            // Secondary rim highlight
+            let rim = SKShapeNode(circleOfRadius: radius * 0.2)
+            rim.fillColor = UIColor.white.withAlphaComponent(0.12)
+            rim.strokeColor = .clear
+            rim.position = CGPoint(x: radius * 0.15, y: -radius * 0.25)
+            rim.zPosition = 1
+            addChild(rim)
             
             // Drop shadow
-            let shadow = SKShapeNode(circleOfRadius: radius * 0.9)
-            shadow.fillColor = UIColor.black.withAlphaComponent(0.15)
+            let shadow = SKShapeNode(circleOfRadius: radius * 0.92)
+            shadow.fillColor = UIColor.black.withAlphaComponent(0.14)
             shadow.strokeColor = .clear
-            shadow.position = CGPoint(x: 2, y: -2)
+            shadow.position = CGPoint(x: 2.5, y: -2.5)
             shadow.zPosition = -1
             addChild(shadow)
             
         case .light:
-            // Pastel colors with glow
-            let baseColors: [UIColor] = [
+            let pastels: [UIColor] = [
                 UIColor(red: 1.0, green: 0.92, blue: 0.75, alpha: 0.95),
                 UIColor(red: 0.82, green: 0.95, blue: 1.0, alpha: 0.95),
                 UIColor(red: 0.95, green: 0.87, blue: 1.0, alpha: 0.95),
                 UIColor(red: 0.87, green: 1.0, blue: 0.92, alpha: 0.95)
             ]
+            let color = pastels.randomElement()!
             
-            let color = baseColors.randomElement()!
-            
-            // Main marble body
             let circle = SKShapeNode(circleOfRadius: radius)
             circle.fillColor = color
             circle.strokeColor = UIColor.white.withAlphaComponent(0.9)
             circle.lineWidth = 1.5
-            
             self.path = circle.path
             self.fillColor = circle.fillColor
             self.strokeColor = circle.strokeColor
             self.lineWidth = circle.lineWidth
             
-            // Glow effect
-            let glow = SKShapeNode(circleOfRadius: radius + 3)
-            glow.fillColor = color.withAlphaComponent(0.4)
+            // Outer glow
+            let glow = SKShapeNode(circleOfRadius: radius + 4)
+            glow.fillColor = color.withAlphaComponent(0.35)
             glow.strokeColor = .clear
             glow.zPosition = -1
             addChild(glow)
             glowNode = glow
             
-            // Subtle glow pulse
             let pulse = SKAction.sequence([
-                SKAction.fadeAlpha(to: 0.5, duration: 1.2),
-                SKAction.fadeAlpha(to: 0.4, duration: 1.2)
+                SKAction.fadeAlpha(to: 0.5, duration: 1.4),
+                SKAction.fadeAlpha(to: 0.35, duration: 1.4)
             ])
             glow.run(SKAction.repeatForever(pulse))
             
-            // Highlight for depth (top-left)
-            let highlight = SKShapeNode(circleOfRadius: radius * 0.4)
-            highlight.fillColor = UIColor.white.withAlphaComponent(0.5)
-            highlight.strokeColor = .clear
-            highlight.position = CGPoint(x: -radius * 0.3, y: radius * 0.3)
-            highlight.zPosition = 1
-            addChild(highlight)
+            // Specular highlight
+            let hl = SKShapeNode(circleOfRadius: radius * 0.42)
+            hl.fillColor = UIColor.white.withAlphaComponent(0.5)
+            hl.strokeColor = .clear
+            hl.position = CGPoint(x: -radius * 0.28, y: radius * 0.28)
+            hl.zPosition = 1
+            addChild(hl)
             
             // Drop shadow
-            let shadow = SKShapeNode(circleOfRadius: radius * 0.85)
-            shadow.fillColor = UIColor.black.withAlphaComponent(0.08)
+            let shadow = SKShapeNode(circleOfRadius: radius * 0.88)
+            shadow.fillColor = UIColor.black.withAlphaComponent(0.07)
             shadow.strokeColor = .clear
-            shadow.position = CGPoint(x: 1.5, y: -1.5)
+            shadow.position = CGPoint(x: 2, y: -2)
             shadow.zPosition = -2
             addChild(shadow)
         }
     }
     
     private func setupPhysics() {
-        // Larger size with slight variation
-        let baseRadius: CGFloat = marbleType == .heavy ? 18 : 15
         let variance = baseRadius * 0.08
         let radius = baseRadius + CGFloat.random(in: -variance...variance)
         
@@ -140,35 +144,26 @@ class MarbleNode: SKShapeNode {
         
         switch marbleType {
         case .heavy:
-            // Heavy marbles: 3-4x mass, fall fast, settle quickly
-            physicsBody?.mass = 4.0
-            physicsBody?.restitution = 0.15  // Very low bounce
-            physicsBody?.friction = 0.95     // Very high friction
-            physicsBody?.linearDamping = 0.7  // Quick settling
-            physicsBody?.angularDamping = 0.85 // Stop spinning fast
-            
+            physicsBody?.mass = 5.0
+            physicsBody?.restitution = 0.12
+            physicsBody?.friction = 0.95
+            physicsBody?.linearDamping = 0.75
+            physicsBody?.angularDamping = 0.88
         case .light:
-            // Light marbles: 1x mass, fall slower, rest on top
-            physicsBody?.mass = 1.0
-            physicsBody?.restitution = 0.18  // Slightly more bounce
-            physicsBody?.friction = 0.90     // Very high friction
-            physicsBody?.linearDamping = 0.7  // Quick settling
-            physicsBody?.angularDamping = 0.85 // Stop spinning fast
+            physicsBody?.mass = 1.2
+            physicsBody?.restitution = 0.16
+            physicsBody?.friction = 0.92
+            physicsBody?.linearDamping = 0.72
+            physicsBody?.angularDamping = 0.86
         }
         
-        // Collision categories
-        physicsBody?.categoryBitMask = 1      // Marble category
-        physicsBody?.contactTestBitMask = 1 | 2  // Test with marbles and jar
-        physicsBody?.collisionBitMask = 1 | 2    // Collide with marbles and jar
+        physicsBody?.categoryBitMask = 1
+        physicsBody?.contactTestBitMask = 1 | 2
+        physicsBody?.collisionBitMask = 1 | 2
     }
     
     private func addInitialRotation() {
-        // Small random rotation impulse for organic behavior
-        let randomAngle = CGFloat.random(in: 0...(2 * .pi))
-        zRotation = randomAngle
-        
-        // Small angular velocity
-        let angularImpulse = CGFloat.random(in: -0.5...0.5)
-        physicsBody?.angularVelocity = angularImpulse
+        zRotation = CGFloat.random(in: 0...(2 * .pi))
+        physicsBody?.angularVelocity = CGFloat.random(in: -0.4...0.4)
     }
 }
