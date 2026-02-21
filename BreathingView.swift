@@ -56,6 +56,7 @@ struct BreathingView: View {
         .onAppear { beginSession() }
         .onDisappear {
             active = false
+            HapticManager.shared.disableBreathing()
             SoundManager.shared.stopBreathSounds()
         }
     }
@@ -305,7 +306,7 @@ struct BreathingView: View {
     
     private func beginSession() {
         active = true
-        HapticManager.shared.enable()
+        HapticManager.shared.enableBreathing()
         
         // Perpetual ring rotations — different speeds for organic feel
         withAnimation(.linear(duration: 50).repeatForever(autoreverses: false)) {
@@ -332,7 +333,7 @@ struct BreathingView: View {
         
         // ── INHALE: expand, brighten, lift ──
         phase = .inhale
-        HapticManager.shared.playBreathInhale()
+        HapticManager.shared.playBreathInhale(duration: tIn)
         SoundManager.shared.playBreathIn()
         
         withAnimation(.timingCurve(0.22, 0.1, 0.28, 1.0, duration: tIn)) {
@@ -349,9 +350,11 @@ struct BreathingView: View {
             
             // ── HOLD: gentle shimmer, subtle breathing pulse ──
             phase = .holdIn
-            HapticManager.shared.playBreathTick()
+            HapticManager.shared.playBreathHold(duration: tHold)
             
-            withAnimation(.easeInOut(duration: tHold * 0.45).repeatCount(2, autoreverses: true)) {
+            // Two half-duration waves that fit exactly in tHold
+            let halfWave = tHold / 2.0
+            withAnimation(.easeInOut(duration: halfWave).repeatCount(2, autoreverses: true)) {
                 glowOpacity = 0.72
                 orbBlur = 2
                 orbScale = 1.14
@@ -363,7 +366,7 @@ struct BreathingView: View {
                 
                 // ── EXHALE: contract, soften, dissolve ──
                 phase = .exhale
-                HapticManager.shared.playBreathExhale()
+                HapticManager.shared.playBreathExhale(duration: tOut)
                 SoundManager.shared.playBreathOut()
                 
                 withAnimation(.timingCurve(0.40, 0.0, 0.56, 1.0, duration: tOut)) {
